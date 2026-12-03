@@ -1,0 +1,90 @@
+server:
+  port: 9000
+  shutdown: graceful
+  netty:
+    connection-timeout: 2s
+    idle-timeout: 15s
+
+spring:
+  application:
+    name: edge-service
+  lifecycle:
+    timeout-per-shutdown-phase: 15s
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      connect-timeout: 2s
+      timeout: 1s
+  session:
+    timeout: 10m
+    redis:
+      namespace: harvestshare:edge
+  security:
+    oauth2:
+      client:
+        registration:
+          keycloak:
+            client-id: edge-service
+            # Development only. Matches keycloak/realm-config.json.
+            client-secret: ${EDGE_CLIENT_SECRET:hs-dev-8f4c92b7e1a63d05c9b247fe}
+            scope: openid
+        provider:
+          keycloak:
+            issuer-uri: http://keycloak:8080/realms/HarvestShare
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 2000
+            response-timeout: 5s
+          default-filters:
+            - SaveSession
+            - TokenRelay
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter:
+                  replenishRate: 10
+                  burstCapacity: 20
+                  requestedTokens: 1
+            - name: Retry
+              args:
+                retries: 3
+                methods: GET
+                series: SERVER_ERROR
+                exceptions: java.io.IOException, java.util.concurrent.TimeoutException
+                backoff:
+                  firstBackoff: 50ms
+                  maxBackoff: 500ms
+                  factor: 2
+                  basedOnPreviousValue: false
+          routes:
+            - id: donation-route
+              uri: ${DONATION_SERVICE_URL:http://localhost:9001}
+              predicates:
+                - Path=/donation/**
+              filters:
+                - StripPrefix=1
+            - id: matching-route
+              uri: ${MATCHING_SERVICE_URL:http://localhost:9002}
+              predicates:
+                - Path=/matching/**
+              filters:
+                - StripPrefix=1
+            - id: route-route
+              uri: ${ROUTE_SERVICE_URL:http://localhost:9003}
+              predicates:
+                - Path=/route/**
+              filters:
+                - StripPrefix=1
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
