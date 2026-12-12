@@ -13,6 +13,11 @@ import org.springframework.security.oauth2.client.web.server.WebSessionServerOAu
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.authentication.HttpStatusServerEntryPoint;
 import org.springframework.security.web.server.authentication.logout.ServerLogoutSuccessHandler;
+import org.springframework.security.web.server.csrf.CookieServerCsrfTokenRepository;
+import org.springframework.security.web.server.csrf.CsrfToken;
+import org.springframework.security.web.server.csrf.ServerCsrfTokenRequestAttributeHandler;
+import org.springframework.web.server.WebFilter;
+import reactor.core.publisher.Mono;
 
 @Configuration
 @EnableWebFluxSecurity
@@ -23,18 +28,27 @@ public class SecurityConfig {
 			ServerHttpSecurity http, ReactiveClientRegistrationRepository clientRegistrations) {
 		return http
 				.authorizeExchange(exchange -> exchange
-						.pathMatchers("/actuator/health/**").permitAll() // probes
-						.anyExchange().authenticated())                  // every route needs login
-				.exceptionHandling(exceptions -> exceptions              // 401, not a redirect
+						.pathMatchers("/actuator/health/**").permitAll()
+						.anyExchange().authenticated())
+				.exceptionHandling(exceptions -> exceptions
 						.authenticationEntryPoint(new HttpStatusServerEntryPoint(HttpStatus.UNAUTHORIZED)))
-				.oauth2Login(Customizer.withDefaults())                  // OIDC login
+				.oauth2Login(Customizer.withDefaults())
 				.logout(logout -> logout
 						.logoutSuccessHandler(oidcLogoutSuccessHandler(clientRegistrations)))
-				// CSRF protection stays ON (the default): never disable it on a browser-facing service.
+				.csrf(csrf -> csrf
+						.csrfTokenRepository(CookieServerCsrfTokenRepository.withHttpOnlyFalse())
+						.csrfTokenRequestHandler(new ServerCsrfTokenRequestAttributeHandler()))
 				.build();
 	}
 
-	// After logging out here, also end the session in Keycloak (RP-initiated logout).
+	@Bean
+	WebFilter csrfCookieWebFilter() {
+		return (exchange, chain) -> {
+			Mono<CsrfToken> token = exchange.getAttribute(CsrfToken.class.getName());
+			return (token != null ? token.then() : Mono.<Void>empty()).then(chain.filter(exchange));
+		};
+	}
+
 	private ServerLogoutSuccessHandler oidcLogoutSuccessHandler(
 			ReactiveClientRegistrationRepository clientRegistrations) {
 		var handler = new OidcClientInitiatedServerLogoutSuccessHandler(clientRegistrations);
@@ -42,7 +56,6 @@ public class SecurityConfig {
 		return handler;
 	}
 
-	// Keep each user's tokens in the web session (stored in Redis), not in this replica's memory.
 	@Bean
 	ServerOAuth2AuthorizedClientRepository authorizedClientRepository() {
 		return new WebSessionServerOAuth2AuthorizedClientRepository();

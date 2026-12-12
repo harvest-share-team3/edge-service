@@ -51,6 +51,33 @@ class SecurityConfigTests {
 				.exchange()
 				.expectStatus().isForbidden(); // CSRF stays enabled
 	}
+		@Test
+	void whenPostWithCsrfTokenThenNotForbidden() {
+		webClient
+				.mutateWith(mockOidcLogin())
+				.mutateWith(csrf())
+				.post().uri("/donation/offers")
+				.exchange()
+				.expectStatus().value(status -> org.assertj.core.api.Assertions.assertThat(status).isNotEqualTo(403));
+	}
+
+	@Test
+	void whenPostWithoutCsrfTokenThen403() {
+		webClient
+				.mutateWith(mockOidcLogin())
+				.post().uri("/donation/offers")
+				.exchange()
+				.expectStatus().isForbidden();
+	}
+
+	@Test
+	void whenGetThenCsrfCookieIsSet() {
+		webClient
+				.mutateWith(mockOidcLogin())
+				.get().uri("/user")
+				.exchange()
+				.expectCookie().exists("XSRF-TOKEN");
+	}
 
 	private ClientRegistration testClientRegistration() {
 		return ClientRegistration.withRegistrationId("test")
