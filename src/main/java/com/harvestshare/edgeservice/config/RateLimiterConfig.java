@@ -10,7 +10,7 @@ import reactor.core.publisher.Mono;
 @Configuration
 public class RateLimiterConfig {
 
-	// One token bucket per logged-in user; all anonymous requests share one bucket.
+	// One token bucket per logged-in user
 	@Bean
 	KeyResolver keyResolver() {
 		return exchange -> exchange.getPrincipal()
